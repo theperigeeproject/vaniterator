@@ -20,7 +20,16 @@ go mod tidy && go build -o vaniterator .
 
 Modes (exactly one): `--mine`, `--arglist a,b,c`, `--argfile path`.
 Outputs (at least one): `--out-echo`, `--out-fs`.
-Other: `--bip39`, `--gap N`, `--luckystrike`, `--workers N` (default `NumCPU-1`).
+Other: `--bip39`, `--gap N`, `--sequence N`, `--luckystrike`, `--workers N` (default `NumCPU-1`).
+
+### `--sequence N`
+
+Match N phrases concatenated directly one after another (repetition allowed),
+instead of any single phrase. Default `1` = plain phrase matching.
+
+```
+--arglist sex,y --sequence 3   # matches "sexsexsex", "ysexsex", "sexsexy", ...
+```
 
 ## Recovering a key
 

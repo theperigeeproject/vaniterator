@@ -5,12 +5,12 @@ import (
 	"fmt"
 	"io"
 	"strconv"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 
 	"github.com/theperigeeproject/vaniterator/derive"
+	"github.com/theperigeeproject/vaniterator/match"
 	"github.com/theperigeeproject/vaniterator/sink"
 )
 
@@ -18,6 +18,7 @@ type Config struct {
 	Mode        string // "mine" or "search"
 	Bip39       bool
 	Gap         uint32 // addresses per mnemonic in bip39 mode
+	Sequence    int    // phrases concatenated in a row to match
 	Phrases     []string
 	Workers     int
 	Sink        sink.Sink
@@ -154,12 +155,7 @@ func (m *Miner) matches(addr string) bool {
 	if m.cfg.Mode == "mine" {
 		return true
 	}
-	for _, p := range m.cfg.Phrases {
-		if strings.Contains(addr, p) {
-			return true
-		}
-	}
-	return false
+	return match.MatchesSequence(addr, m.cfg.Phrases, m.cfg.Sequence)
 }
 
 func (m *Miner) progress(ctx context.Context, done chan struct{}) {

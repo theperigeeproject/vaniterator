@@ -32,6 +32,7 @@ func run() int {
 		outFs       = flag.Bool("out-fs", false, "append results to result.txt")
 		bip39       = flag.Bool("bip39", false, "output BIP39 mnemonic instead of hex")
 		gap         = flag.Uint("gap", 50, "addresses per mnemonic (bip39 mode)")
+		sequence    = flag.Int("sequence", 1, "match this many phrases concatenated in a row")
 		luckystrike = flag.Bool("luckystrike", false, "exit after first match")
 		workers     = flag.Int("workers", 0, "worker count (default NumCPU-1)")
 	)
@@ -79,6 +80,10 @@ func run() int {
 			}
 		}
 		phrases = match.Sanitize(raw)
+		if *sequence < 1 {
+			fmt.Fprintln(os.Stderr, "error: --sequence must be >= 1")
+			return 1
+		}
 		if bad := match.Validate(phrases); len(bad) > 0 {
 			for _, p := range bad {
 				fmt.Fprintf(os.Stderr, "error: phrase %q contains characters outside the bech32 charset\n", p)
@@ -125,6 +130,7 @@ func run() int {
 		Mode:        mode,
 		Bip39:       *bip39,
 		Gap:         uint32(*gap),
+		Sequence:    *sequence,
 		Phrases:     phrases,
 		Workers:     nworkers,
 		Sink:        out,

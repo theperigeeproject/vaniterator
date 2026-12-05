@@ -59,3 +59,40 @@ func valid(p string) bool {
 	}
 	return true
 }
+
+// MatchesSequence reports whether addr contains n phrases concatenated
+// directly one after another, each phrase drawn from phrases with
+// repetition allowed. n==1 reduces to "contains any phrase".
+func MatchesSequence(addr string, phrases []string, n int) bool {
+	if n <= 0 {
+		return true
+	}
+	memo := make(map[[2]int]bool)
+	var at func(pos, remaining int) bool
+	at = func(pos, remaining int) bool {
+		if remaining == 0 {
+			return true
+		}
+		key := [2]int{pos, remaining}
+		if v, ok := memo[key]; ok {
+			return v
+		}
+		res := false
+		for _, p := range phrases {
+			if strings.HasPrefix(addr[pos:], p) {
+				if at(pos+len(p), remaining-1) {
+					res = true
+					break
+				}
+			}
+		}
+		memo[key] = res
+		return res
+	}
+	for i := 0; i <= len(addr); i++ {
+		if at(i, n) {
+			return true
+		}
+	}
+	return false
+}
