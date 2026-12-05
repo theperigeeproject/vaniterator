@@ -20,7 +20,7 @@ go mod tidy && go build -o vaniterator .
 
 Modes (exactly one): `--mine`, `--arglist a,b,c`, `--argfile path`.
 Outputs (at least one): `--out-echo`, `--out-fs`.
-Other: `--bip39`, `--gap N`, `--sequence N`, `--luckystrike`, `--workers N` (default `NumCPU-1`).
+Other: `--bip39`, `--gap N`, `--sequence N`, `--occurrence any|begin|end`, `--luckystrike`, `--workers N` (default `NumCPU-1`).
 
 ### `--sequence N`
 
@@ -30,6 +30,14 @@ instead of any single phrase. Default `1` = plain phrase matching.
 ```
 --arglist sex,y --sequence 3   # matches "sexsexsex", "ysexsex", "sexsexy", ...
 ```
+
+### `--occurrence`
+
+Where the match must sit within the address:
+
+- `any` (default) — substring anywhere.
+- `begin` — starts at the first character (`bc1q`-prefixed vanity).
+- `end` — ends at the final character.
 
 ## Recovering a key
 

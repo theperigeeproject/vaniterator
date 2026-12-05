@@ -60,17 +60,34 @@ func valid(p string) bool {
 	return true
 }
 
+// Occurrence selects where a match must sit within the address.
+// "any" = substring anywhere, "begin" = starts at position 0,
+// "end" = ends at the final character.
+type Occurrence string
+
+const (
+	OccAny   Occurrence = "any"
+	OccBegin Occurrence = "begin"
+	OccEnd   Occurrence = "end"
+)
+
 // MatchesSequence reports whether addr contains n phrases concatenated
 // directly one after another, each phrase drawn from phrases with
-// repetition allowed. n==1 reduces to "contains any phrase".
-func MatchesSequence(addr string, phrases []string, n int) bool {
+// repetition allowed, honoring the given occurrence constraint.
+func MatchesSequence(addr string, phrases []string, n int, occ Occurrence) bool {
 	if n <= 0 {
 		return true
 	}
+	beginOnly := occ == OccBegin
+	endRequired := occ == OccEnd
+
 	memo := make(map[[2]int]bool)
 	var at func(pos, remaining int) bool
 	at = func(pos, remaining int) bool {
 		if remaining == 0 {
+			if endRequired {
+				return pos == len(addr)
+			}
 			return true
 		}
 		key := [2]int{pos, remaining}
@@ -88,6 +105,10 @@ func MatchesSequence(addr string, phrases []string, n int) bool {
 		}
 		memo[key] = res
 		return res
+	}
+
+	if beginOnly {
+		return at(0, n)
 	}
 	for i := 0; i <= len(addr); i++ {
 		if at(i, n) {

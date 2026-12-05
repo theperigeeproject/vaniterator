@@ -33,6 +33,7 @@ func run() int {
 		bip39       = flag.Bool("bip39", false, "output BIP39 mnemonic instead of hex")
 		gap         = flag.Uint("gap", 50, "addresses per mnemonic (bip39 mode)")
 		sequence    = flag.Int("sequence", 1, "match this many phrases concatenated in a row")
+		occurrence  = flag.String("occurrence", "any", "where the match must sit: any, begin, end")
 		luckystrike = flag.Bool("luckystrike", false, "exit after first match")
 		workers     = flag.Int("workers", 0, "worker count (default NumCPU-1)")
 	)
@@ -63,6 +64,14 @@ func run() int {
 	// Output: at least one.
 	if !*outEcho && !*outFs {
 		fmt.Fprintln(os.Stderr, "error: specify at least one output: --out-echo or --out-fs")
+		return 1
+	}
+
+	occ := match.Occurrence(*occurrence)
+	switch occ {
+	case match.OccAny, match.OccBegin, match.OccEnd:
+	default:
+		fmt.Fprintf(os.Stderr, "error: --occurrence must be one of: any, begin, end (got %q)\n", *occurrence)
 		return 1
 	}
 
@@ -131,6 +140,7 @@ func run() int {
 		Bip39:       *bip39,
 		Gap:         uint32(*gap),
 		Sequence:    *sequence,
+		Occurrence:  occ,
 		Phrases:     phrases,
 		Workers:     nworkers,
 		Sink:        out,

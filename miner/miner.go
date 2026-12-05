@@ -17,8 +17,9 @@ import (
 type Config struct {
 	Mode        string // "mine" or "search"
 	Bip39       bool
-	Gap         uint32 // addresses per mnemonic in bip39 mode
-	Sequence    int    // phrases concatenated in a row to match
+	Gap         uint32           // addresses per mnemonic in bip39 mode
+	Sequence    int              // phrases concatenated in a row to match
+	Occurrence  match.Occurrence // any | begin | end
 	Phrases     []string
 	Workers     int
 	Sink        sink.Sink
@@ -29,6 +30,7 @@ type Config struct {
 type Miner struct {
 	cfg      Config
 	attempts atomic.Uint64
+	yielded  atomic.Uint64
 	struck   atomic.Bool
 	cancel   context.CancelFunc
 }
@@ -61,8 +63,9 @@ func (m *Miner) Run(ctx context.Context) error {
 	return nil
 }
 
-// hit reports a found address to every sink, returning a formatted result line.
+// emit reports a found address to every sink.
 func (m *Miner) emit(addr, priv string, idx *uint32) error {
+	m.yielded.Add(1)
 	var line string
 	if m.cfg.Bip39 {
 		line = addr + ":" + strconv.FormatUint(uint64(*idx), 10) + ":" + priv + ";\n"
@@ -155,7 +158,7 @@ func (m *Miner) matches(addr string) bool {
 	if m.cfg.Mode == "mine" {
 		return true
 	}
-	return match.MatchesSequence(addr, m.cfg.Phrases, m.cfg.Sequence)
+	return match.MatchesSequence(addr, m.cfg.Phrases, m.cfg.Sequence, m.cfg.Occurrence)
 }
 
 func (m *Miner) progress(ctx context.Context, done chan struct{}) {
@@ -169,12 +172,13 @@ func (m *Miner) progress(ctx context.Context, done chan struct{}) {
 			return
 		case <-ticker.C:
 			cur := m.attempts.Load()
+			yld := m.yielded.Load()
 			elapsed := time.Since(start).Seconds()
 			if elapsed <= 0 {
 				elapsed = 1
 			}
 			rate := float64(cur) / elapsed
-			fmt.Fprintf(m.cfg.ProgressOut, "attempts=%d rate=%.1f addr/s\n", cur, rate)
+			fmt.Fprintf(m.cfg.ProgressOut, "attempts=%d rate=%.1f addr/s yielded=%d\n", cur, rate, yld)
 		}
 	}
 }
