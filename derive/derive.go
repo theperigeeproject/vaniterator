@@ -4,7 +4,9 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 
+	"github.com/btcsuite/btcd/btcutil"
 	"github.com/btcsuite/btcd/btcutil/bech32"
 	"github.com/btcsuite/btcd/btcutil/hdkeychain"
 	"github.com/btcsuite/btcd/chaincfg"
@@ -14,6 +16,8 @@ import (
 )
 
 const hrp = "bc"
+
+var mainnet = &chaincfg.MainNetParams
 
 // hash160 computes RIPEMD160(SHA256(b)).
 func hash160(b []byte) []byte {
@@ -50,34 +54,67 @@ func Hex() (addr, priv string, err error) {
 	return addr, hex.EncodeToString(b[:]), nil
 }
 
-// Bip39 derives a P2WPKH address from a fresh 12-word mnemonic at m/84'/0'/0'/0/0.
-func Bip39() (addr, priv string, err error) {
+// NewMnemonic returns a fresh 12-word mnemonic (128-bit entropy).
+func NewMnemonic() (string, error) {
 	entropy, err := bip39.NewEntropy(128)
 	if err != nil {
-		return "", "", err
+		return "", err
 	}
-	mnemonic, err := bip39.NewMnemonic(entropy)
-	if err != nil {
-		return "", "", err
-	}
+	return bip39.NewMnemonic(entropy)
+}
+
+// account derives m/84'/0'/0'/0 (external chain) from a mnemonic.
+func account(mnemonic string) (*hdkeychain.ExtendedKey, error) {
 	seed := bip39.NewSeed(mnemonic, "")
-	master, err := hdkeychain.NewMaster(seed, &chaincfg.MainNetParams)
+	m, err := hdkeychain.NewMaster(seed, mainnet)
 	if err != nil {
-		return "", "", err
+		return nil, err
 	}
-	node := master
+	node := m
 	path := []uint32{
 		hdkeychain.HardenedKeyStart + 84,
 		hdkeychain.HardenedKeyStart,
 		hdkeychain.HardenedKeyStart,
 		0,
-		0,
 	}
 	for _, idx := range path {
 		node, err = node.Derive(idx)
 		if err != nil {
-			return "", "", err
+			return nil, err
 		}
+	}
+	return node, nil
+}
+
+// Bip39Addr derives the P2WPKH address at m/84'/0'/0'/0/index.
+func Bip39Addr(mnemonic string, index uint32) (string, error) {
+	acct, err := account(mnemonic)
+	if err != nil {
+		return "", err
+	}
+	node, err := acct.Derive(index)
+	if err != nil {
+		return "", err
+	}
+	ec, err := node.ECPubKey()
+	if err != nil {
+		return "", err
+	}
+	return toP2WPKH(ec.SerializeCompressed())
+}
+
+// Bip39WIF returns the address and WIF private key for mnemonic+index.
+func Bip39WIF(mnemonic string, index uint32) (addr, wif string, err error) {
+	if !bip39.IsMnemonicValid(mnemonic) {
+		return "", "", errors.New("invalid mnemonic")
+	}
+	acct, err := account(mnemonic)
+	if err != nil {
+		return "", "", err
+	}
+	node, err := acct.Derive(index)
+	if err != nil {
+		return "", "", err
 	}
 	ec, err := node.ECPubKey()
 	if err != nil {
@@ -87,5 +124,13 @@ func Bip39() (addr, priv string, err error) {
 	if err != nil {
 		return "", "", err
 	}
-	return addr, mnemonic, nil
+	pk, err := node.ECPrivKey()
+	if err != nil {
+		return "", "", err
+	}
+	w, err := btcutil.NewWIF(pk, mainnet, true)
+	if err != nil {
+		return "", "", err
+	}
+	return addr, w.String(), nil
 }

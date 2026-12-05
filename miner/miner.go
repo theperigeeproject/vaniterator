@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -16,6 +17,7 @@ import (
 type Config struct {
 	Mode        string // "mine" or "search"
 	Bip39       bool
+	Gap         uint32 // addresses per mnemonic in bip39 mode
 	Phrases     []string
 	Workers     int
 	Sink        sink.Sink
@@ -58,6 +60,17 @@ func (m *Miner) Run(ctx context.Context) error {
 	return nil
 }
 
+// hit reports a found address to every sink, returning a formatted result line.
+func (m *Miner) emit(addr, priv string, idx *uint32) error {
+	var line string
+	if m.cfg.Bip39 {
+		line = addr + ":" + strconv.FormatUint(uint64(*idx), 10) + ":" + priv + ";\n"
+	} else {
+		line = addr + ":" + priv + ";\n"
+	}
+	return m.cfg.Sink.Write(line)
+}
+
 func (m *Miner) worker(ctx context.Context) {
 	for {
 		select {
@@ -66,27 +79,67 @@ func (m *Miner) worker(ctx context.Context) {
 		default:
 		}
 
-		var addr, priv string
-		var err error
 		if m.cfg.Bip39 {
-			addr, priv, err = derive.Bip39()
+			m.workerBip39(ctx)
 		} else {
-			addr, priv, err = derive.Hex()
+			m.workerHex(ctx)
 		}
+
+		select {
+		case <-ctx.Done():
+			return
+		default:
+		}
+	}
+}
+
+func (m *Miner) workerHex(ctx context.Context) {
+	addr, priv, err := derive.Hex()
+	if err != nil {
+		fmt.Fprintf(m.cfg.ProgressOut, "derive error: %v\n", err)
+		return
+	}
+	m.attempts.Add(1)
+
+	if !m.matches(addr) {
+		return
+	}
+	if err := m.emit(addr, priv, nil); err != nil {
+		fmt.Fprintf(m.cfg.ProgressOut, "sink error: %v\n", err)
+	}
+	if m.cfg.LuckyStrike {
+		m.struck.Store(true)
+		m.cancel()
+	}
+}
+
+func (m *Miner) workerBip39(ctx context.Context) {
+	mnemonic, err := derive.NewMnemonic()
+	if err != nil {
+		fmt.Fprintf(m.cfg.ProgressOut, "mnemonic error: %v\n", err)
+		return
+	}
+	gap := m.cfg.Gap
+	if gap == 0 {
+		gap = 1
+	}
+	for idx := uint32(0); idx < gap; idx++ {
+		select {
+		case <-ctx.Done():
+			return
+		default:
+		}
+		addr, err := derive.Bip39Addr(mnemonic, idx)
 		if err != nil {
 			fmt.Fprintf(m.cfg.ProgressOut, "derive error: %v\n", err)
-			continue
+			return
 		}
-
 		m.attempts.Add(1)
 
-		hit := m.cfg.Mode == "mine" || matches(addr, m.cfg.Phrases)
-		if !hit {
+		if !m.matches(addr) {
 			continue
 		}
-
-		line := addr + ":" + priv + ";\n"
-		if err := m.cfg.Sink.Write(line); err != nil {
+		if err := m.emit(addr, mnemonic, &idx); err != nil {
 			fmt.Fprintf(m.cfg.ProgressOut, "sink error: %v\n", err)
 		}
 		if m.cfg.LuckyStrike {
@@ -95,6 +148,18 @@ func (m *Miner) worker(ctx context.Context) {
 			return
 		}
 	}
+}
+
+func (m *Miner) matches(addr string) bool {
+	if m.cfg.Mode == "mine" {
+		return true
+	}
+	for _, p := range m.cfg.Phrases {
+		if strings.Contains(addr, p) {
+			return true
+		}
+	}
+	return false
 }
 
 func (m *Miner) progress(ctx context.Context, done chan struct{}) {
@@ -116,13 +181,4 @@ func (m *Miner) progress(ctx context.Context, done chan struct{}) {
 			fmt.Fprintf(m.cfg.ProgressOut, "attempts=%d rate=%.1f addr/s\n", cur, rate)
 		}
 	}
-}
-
-func matches(addr string, phrases []string) bool {
-	for _, p := range phrases {
-		if strings.Contains(addr, p) {
-			return true
-		}
-	}
-	return false
 }
